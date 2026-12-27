@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.7.0";
+const LOADER_VERSION = "1.8.0";
 
 function log(message) {
   try {
@@ -163,8 +163,6 @@ function buildRendererCode(payload) {
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
       const factor = () => Number(globalThis.__VIICORD_STREAM_BOOST || 100) / 100;
-      // 1000 = plafond du moteur audio de Discord.
-      const boostedVolume = v => factor() > 1 ? Math.max(v, Math.min(1000, v * factor())) : v;
       const isFn = (o, k) => { try { return typeof o[k] === "function"; } catch { return false; } };
       const isId = v => /^[0-9]{15,}$/.test(String(v));
 
@@ -258,32 +256,29 @@ function buildRendererCode(payload) {
         return [...ids];
       };
 
-      // Mesure du niveau sonore réellement joué (aucun identifiant ni nom dans le journal).
-      let samples = [], ticks = 0, reports = 0;
-      const measure = async c => {
-        if (reports >= 60 || !isFn(c, "getStats")) return;
-        try {
-          const stats = await c.getStats();
-          const inbound = stats && stats.rtp && stats.rtp.inbound || {};
-          let level = 0, found = 0;
-          for (const id of userIds(c)) for (const row of inbound[id] || []) {
-            if (row && row.type === "audio") { found++; level = Math.max(level, Number(row.audioLevel) || 0); }
-          }
-          samples.push(level);
-          if (++ticks % 3) return;
-          reports++;
-          const who = String(c.streamUserId || "");
-          let base = null, out = null, muted = null, deaf = null, stored = null;
-          try { base = store.getLocalVolume(who, "stream"); } catch {}
-          try { out = store.getOutputVolume(); } catch {}
-          try { muted = store.isLocalMute(who, "stream"); } catch {}
-          try { deaf = store.isDeaf(); } catch {}
-          try { stored = c.localVolumes[who]; } catch {}
-          log("STREAM_LEVEL n=" + reports + " own=" + (who === String(c.userId)) + " factor=" + factor() + " base=" + base +
-            " sent=" + stored + " output=" + out + " muted=" + muted + " deaf=" + deaf + " hasAudio=" + Boolean((c.remoteAudioSSRCs || {})[who]) +
-            " people=" + userIds(c).length + " rows=" + found + " level=" + samples.map(x => x.toFixed(3)).join("/"));
-          samples = [];
-        } catch (error) { if (!reports) { reports++; log("STREAM_LEVEL_ERROR " + error); } }
+      // Protection des oreilles. Discord donne le niveau du stream AVANT son volume : on sait donc à l'avance ce que
+      // le boost donnerait. Il baisse d'un coup si c'est trop fort, et remonte en douceur. Il ne descend jamais
+      // sous le volume choisi dans Discord.
+      const CEILING = 0.5;               // niveau de crête visé en sortie (1 = maximum numérique)
+      const STEP_MS = 500;
+      const states = new WeakMap();      // connexion -> { who, gain, peak, good, fails, busy }
+
+      const stateOf = c => {
+        const who = String(c.streamUserId || "");
+        let st = states.get(c);
+        if (!st || st.who !== who) { st = { who, gain: 1, peak: 0, good: 0, fails: 0, busy: false, limited: false }; states.set(c, st); }
+        return st;
+      };
+
+      const outputGain = () => { try { const v = Number(store.getOutputVolume()); return Number.isFinite(v) && v > 0 ? v / 100 : 1; } catch { return 1; } };
+
+      const allowedGain = (st, base) => {
+        const wanted = factor();
+        if (wanted <= 1 || !(base > 0)) return 1;
+        let limit = Math.min(wanted, 1000 / base);      // 1000 = plafond du moteur audio de Discord
+        if (st.peak > 0) limit = Math.min(limit, CEILING / (st.peak * (base / 100) * outputGain()));
+        else if (st.fails >= 10) limit = Math.min(limit, 3);      // pas de mesure possible : on reste prudent
+        return Math.max(1, limit);
       };
 
       const attach = c => {
@@ -294,7 +289,11 @@ function buildRendererCode(payload) {
         const wrapped = function (userId, volume, ...rest) {
           let next = volume;
           try {
-            if (typeof volume === "number") { memory[String(userId)] = volume; next = boostedVolume(volume); }
+            if (typeof volume === "number") {
+              memory[String(userId)] = volume;
+              const st = stateOf(c);
+              if (userIds(c).includes(String(userId))) next = volume * Math.min(st.gain, allowedGain(st, volume));
+            }
           } catch {}
           return native.call(this, userId, next, ...rest);
         };
@@ -305,35 +304,90 @@ function buildRendererCode(payload) {
         return true;
       };
 
-      const tick = () => {
-        const engine = store.getMediaEngine();
-        const all = connections(engine);
-        const streams = all.filter(isStream);
-        const f = factor();
-        let applied = [];
-        let refused = 0;
-        for (const c of streams) {
-          if (!attach(c)) { refused++; continue; }
-          measure(c);
-          if (f <= 1 && !boosted.has(c)) continue;
-          for (const id of userIds(c)) {
-            let base = null;
-            try { base = store.getLocalVolume(id, "stream"); } catch {}
-            if (typeof base !== "number") base = bases.get(c)[id];
-            if (typeof base !== "number") continue;
-            try { natives.get(c).call(c, id, boostedVolume(base)); applied.push(Math.round(base) + ">" + Math.round(boostedVolume(base))); } catch (error) { log("STREAM_BOOST_ERROR " + error); }
-          }
-          if (f > 1) boosted.add(c); else boosted.delete(c);
+      const baseOf = (c, id) => {
+        let base = null;
+        try { base = store.getLocalVolume(id, "stream"); } catch {}
+        if (typeof base !== "number") base = bases.get(c)[id];
+        return typeof base === "number" ? base : null;
+      };
+
+      // Niveau de crête reçu (0 à 1), ou null si Discord ne le donne pas.
+      const readLevel = async c => {
+        if (!isFn(c, "getStats")) return null;
+        const stats = await c.getStats();
+        const inbound = stats && stats.rtp && stats.rtp.inbound || {};
+        let level = null;
+        for (const id of userIds(c)) for (const row of inbound[id] || []) {
+          const v = row && row.type === "audio" ? Number(row.audioLevel) : NaN;
+          if (Number.isFinite(v)) level = Math.max(level || 0, v);
         }
-        const state = "connections=" + all.length + " contexts=" + all.map(c => { try { return String(c.context); } catch { return "?"; } }).join(",") +
-          " streams=" + streams.length + " refused=" + refused + " factor=" + f + " applied=" + applied.join(",");
+        return level;
+      };
+
+      let reports = 0;
+      const step = async c => {
+        const st = stateOf(c);
+        if (st.busy) return;
+        st.busy = true;
+        try {
+          const ids = userIds(c);
+          if (factor() <= 1) {
+            if (boosted.has(c)) {
+              for (const id of ids) { const base = baseOf(c, id); if (base !== null) natives.get(c).call(c, id, base); }
+              boosted.delete(c);
+              st.gain = 1;
+              log("STREAM_BOOST_OFF");
+            }
+            return;
+          }
+
+          let level = null;
+          try { level = await readLevel(c); } catch {}
+          if (level === null) st.fails++;
+          else {
+            st.fails = 0;
+            st.peak = Math.max(level, st.peak * 0.985);      // crête mémorisée : divisée par deux en 23 s environ
+            if (level > 0.0005) st.good++;
+          }
+
+          const list = ids.map(id => [id, baseOf(c, id)]).filter(x => x[1] !== null);
+          if (!list.length) return;
+          const loudest = Math.max(...list.map(x => x[1]));
+          const target = allowedGain(st, loudest);
+
+          if (target < st.gain) st.gain = target;                                  // trop fort : tout de suite
+          else if (st.good >= 4 || st.fails >= 10) st.gain = Math.min(target, st.gain * 1.25);   // sinon en douceur
+
+          for (const [id, base] of list) natives.get(c).call(c, id, Math.max(base, Math.min(1000, base * st.gain)));
+          boosted.add(c);
+
+          st.count = (st.count || 0) + 1;
+          const limited = st.peak > 0 && target < factor() * 0.98;
+          if (reports < 80 && (limited !== st.limited || st.count % 40 === 12)) {
+            reports++;
+            log("STREAM_LEVEL n=" + reports + " wanted=" + factor() + " gain=" + st.gain.toFixed(2) + " protected=" + limited +
+              " base=" + Math.round(loudest) + " output=" + Math.round(outputGain() * 100) + " peak=" + st.peak.toFixed(3) + " fails=" + st.fails);
+          }
+          st.limited = limited;
+        } catch (error) {
+          if (reports < 80) { reports++; log("STREAM_BOOST_ERROR " + error); }
+        } finally { st.busy = false; }
+      };
+
+      const tick = () => {
+        const all = connections(store.getMediaEngine());
+        const streams = all.filter(isStream);
+        let refused = 0;
+        for (const c of streams) { if (attach(c)) step(c); else refused++; }
+        const state = "connections=" + all.length + " streams=" + streams.length + " refused=" + refused + " factor=" + factor();
         if (state !== lastState) { lastState = state; log("STREAM_BOOST_STATE " + state); }
       };
 
-      let tries = 0;
+      let tries = 0, runs = 0;
       const timer = setInterval(() => {
         try {
           if (!store) {
+            if (runs++ % 6) return;
             tries++;
             const requires = getRequires();
             store = findStore(requires);
@@ -349,7 +403,7 @@ function buildRendererCode(payload) {
           const text = "STREAM_BOOST_ERROR " + error;
           if (text !== lastState) { lastState = text; log(text); }
         }
-      }, 3000);
+      }, STEP_MS);
     } catch {}
   })();
 

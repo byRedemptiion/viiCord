@@ -1,1 +1,1 @@
-Le boost du volume des streams fonctionne et monte maintenant jusqu'à 1000 % (OUTILS, « Volume streams », ou clic droit sur l'icône près de l'horloge). Monte petit à petit : un stream au son normal peut devenir très fort. Relance Discord une fois après la mise à jour.
+Protection des oreilles pour le boost des streams : ViiCord mesure le son du stream, réduit le boost tout seul quand il est déjà fort, et le remonte en douceur. Relance Discord une fois après la mise à jour.

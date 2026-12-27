@@ -37,7 +37,8 @@ public partial class AboutWindow : Window
 
     private static readonly HistoryItem[] History =
     {
-        new(AppInfo.Version, "Boost du volume des streams jusqu'à 1000 %."),
+        new(AppInfo.Version, "Protection des oreilles : le boost baisse tout seul quand un stream est déjà fort."),
+        new("2.3.0", "Boost du volume des streams jusqu'à 1000 %."),
         new("2.2.3", "Boost des streams : mesure du niveau sonore réel dans le diagnostic."),
         new("2.2.2", "Boost des streams refait : il agit directement sur le son du stream, sans toucher aux voix."),
         new("2.2.1", "Le volume des streams passe dans OUTILS, et se règle aussi par un clic droit sur l'icône près de l'horloge."),
