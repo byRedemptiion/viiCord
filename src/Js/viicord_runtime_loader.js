@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.10.1";
+const LOADER_VERSION = "1.11.0";
 
 function log(message) {
   try {
@@ -32,7 +32,7 @@ function mimeFor(file) {
 }
 
 function readPayload() {
-  const payload = { sounds: {}, needles: {}, streamBoost: 100 };
+  const payload = { sounds: {}, needles: {}, streamBoost: 100, streamProtect: true };
 
   try {
     if (!fs.existsSync(CONFIG)) {
@@ -43,6 +43,7 @@ function readPayload() {
     const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
 
     // V1.5.0 : boost du volume des streams (expérimental, 100 = désactivé).
+    payload.streamProtect = cfg.streamProtect !== false;      // protection des oreilles, active par défaut
     const boostRaw = Number(cfg.streamBoost);
     payload.streamBoost = Number.isFinite(boostRaw) ? Math.max(100, Math.min(1000, Math.round(boostRaw))) : 100;
 
@@ -150,18 +151,17 @@ function readPayload() {
   return payload;
 }
 
-// Le curseur placé dans Discord enregistre son réglage au même endroit que ViiCord (seul ce nombre est modifié).
-function saveStreamBoost(value) {
+// Le curseur placé dans Discord enregistre son réglage au même endroit que ViiCord (rien d'autre n'est modifié).
+function saveStreamSetting(key, value) {
   try {
-    const boost = Math.max(100, Math.min(1000, Math.round(value)));
     const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
-    if (cfg.streamBoost === boost) return;
-    cfg.streamBoost = boost;
+    if (cfg[key] === value) return;
+    cfg[key] = value;
     const temp = CONFIG + ".boost.tmp";
     fs.writeFileSync(temp, JSON.stringify(cfg, null, 2), "utf8");
     fs.renameSync(temp, CONFIG);
   } catch (error) {
-    log(`stream boost save failed: ${error?.message || error}`);
+    log(`stream setting save failed: ${error?.message || error}`);
   }
 }
 
@@ -171,6 +171,7 @@ function buildRendererCode(payload) {
   // que des modules déjà chargés : aucun module Discord n'est exécuté par ViiCord.
   (() => {
     try {
+      globalThis.__VIICORD_STREAM_PROTECT = ${payload.streamProtect !== false};
       const raw = Number(${JSON.stringify(payload.streamBoost)});
       globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(1000, raw)) : 100;
       // Fenêtre détachée : Discord la pilote depuis sa fenêtre principale, c'est donc elle qui y pose le bouton.
@@ -188,6 +189,7 @@ function buildRendererCode(payload) {
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
       const factor = () => Number(globalThis.__VIICORD_STREAM_BOOST || 100) / 100;
+      const protectOn = () => globalThis.__VIICORD_STREAM_PROTECT !== false;
       const isFn = (o, k) => { try { return typeof o[k] === "function"; } catch { return false; } };
       const isId = v => /^[0-9]{15,}$/.test(String(v));
 
@@ -301,6 +303,7 @@ function buildRendererCode(payload) {
         const wanted = factor();
         if (wanted <= 1 || !(base > 0)) return 1;
         let limit = Math.min(wanted, 1000 / base);      // 1000 = plafond du moteur audio de Discord
+        if (!protectOn()) return Math.max(1, limit);
         if (st.peak > 0) limit = Math.min(limit, CEILING / (st.peak * (base / 100) * outputGain()));
         else if (st.fails >= 10) limit = Math.min(limit, 3);      // pas de mesure possible : on reste prudent
         return Math.max(1, limit);
@@ -387,10 +390,10 @@ function buildRendererCode(payload) {
           boosted.add(c);
 
           st.count = (st.count || 0) + 1;
-          const limited = st.peak > 0 && target < factor() * 0.98;
+          const limited = protectOn() && st.peak > 0 && target < Math.min(factor(), 1000 / loudest) * 0.98;
           if (reports < 80 && (limited !== st.limited || st.count % 40 === 12)) {
             reports++;
-            log("STREAM_LEVEL n=" + reports + " wanted=" + factor() + " gain=" + st.gain.toFixed(2) + " protected=" + limited +
+            log("STREAM_LEVEL n=" + reports + " wanted=" + factor() + " gain=" + st.gain.toFixed(2) + " protect=" + (protectOn() ? "on" : "off") + " limited=" + limited +
               " base=" + Math.round(loudest) + " output=" + Math.round(outputGain() * 100) + " peak=" + st.peak.toFixed(3) + " fails=" + st.fails);
           }
           st.limited = limited;
@@ -463,7 +466,16 @@ function buildRendererCode(payload) {
         const off = make("button", { marginTop: "8px", width: "100%", height: "28px", border: "0", borderRadius: "6px", background: "#2b2d31",
           color: "#dbdee1", font: "600 12px sans-serif", cursor: "pointer", textAlign: "center" }, "Désactiver");
         off.type = "button";
-        panel.append(head, slider, note, off);
+        const guard = make("label", { display: "flex", alignItems: "center", gap: "7px", marginTop: "8px", cursor: "pointer" });
+        const box = make("input", { margin: "0", width: "15px", height: "15px", accentColor: GOLD, cursor: "pointer" });
+        box.type = "checkbox";
+        guard.append(box, make("span", {}, "Protection des oreilles"));
+        box.addEventListener("change", () => {
+          globalThis.__VIICORD_STREAM_PROTECT = box.checked;
+          log("STREAM_PROTECT_SET value=" + (box.checked ? 1 : 0));      // enregistré par le module principal
+          refresh();
+        });
+        panel.append(head, slider, note, guard, off);
         root.append(button, panel);
 
         const refresh = () => {
@@ -473,8 +485,10 @@ function buildRendererCode(payload) {
           button.style.color = on ? GOLD : "#b5bac1";
           value.textContent = on ? v + " %" : "Désactivé";
           if (doc.activeElement !== slider || panel.style.display === "none") slider.value = String(v);
+          box.checked = protectOn();
           note.textContent = !on ? "Les voix ne sont pas modifiées." :
-            root.viicordLimited ? "Stream déjà fort : boost réduit pour protéger tes oreilles." : "Le son monte en douceur.";
+            root.viicordLimited ? "Stream déjà fort : boost réduit pour protéger tes oreilles." :
+            protectOn() ? "Le son monte en douceur." : "Sans protection : attention aux streams déjà forts.";
         };
         const toggle = open => { panel.style.display = open ? "block" : "none"; refresh(); };
 
@@ -2639,7 +2653,9 @@ function attachContents(wc) {
 
           if (message) {
             const chosen = /^\[ViiCordSafe\] STREAM_BOOST_SET value=(\d{3,4})$/.exec(message.trim());
-            if (chosen) saveStreamBoost(Number(chosen[1]));
+            if (chosen) saveStreamSetting("streamBoost", Math.max(100, Math.min(1000, Number(chosen[1]))));
+            const guard = /^\[ViiCordSafe\] STREAM_PROTECT_SET value=([01])$/.exec(message.trim());
+            if (guard) saveStreamSetting("streamProtect", guard[1] === "1");
 
             log(
               `renderer id=${String(wc.id || "?")} ` +

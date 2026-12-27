@@ -53,7 +53,7 @@ public sealed class TrayService : IDisposable
     private const uint MF_STRING = 0, MF_CHECKED = 8, MF_SEPARATOR = 0x800, MF_POPUP = 0x10;
     private const uint TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 2;
 
-    private const int CmdOpen = 1, CmdRepair = 2, CmdAutoRepair = 3, CmdStartup = 4, CmdKeepTray = 5, CmdQuit = 6, CmdBoostPanel = 7, CmdBoostBase = 1000;
+    private const int CmdOpen = 1, CmdRepair = 2, CmdAutoRepair = 3, CmdStartup = 4, CmdKeepTray = 5, CmdQuit = 6, CmdBoostPanel = 7, CmdProtect = 8, CmdBoostBase = 1000;
     private static readonly int[] BoostLevels = { 100, 150, 200, 300, 500, 750, 1000 };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -100,6 +100,7 @@ public sealed class TrayService : IDisposable
     public event Action? QuitRequested;
     public event Action<int>? BoostRequested;
     public event Action? BoostPanelRequested;
+    public event Action? ProtectToggleRequested;
 
     public TrayService()
     {
@@ -170,12 +171,14 @@ public sealed class TrayService : IDisposable
             AppendMenuW(menu, MF_STRING, (UIntPtr)CmdRepair, "Réparer maintenant (relance Discord)");
 
             int boost = 100;
-            try { boost = ConfigService.Read().StreamBoost; } catch { }
+            bool protect = true;
+            try { RuntimeConfig cfg = ConfigService.Read(); boost = cfg.StreamBoost; protect = cfg.StreamProtect; } catch { }
             IntPtr sub = CreatePopupMenu();      // détruit avec le menu principal
             foreach (int level in BoostLevels)
                 AppendMenuW(sub, MF_STRING | (level == boost ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdBoostBase + level),
                     level == 100 ? "Désactivé" : level + " %");
             AppendMenuW(sub, MF_SEPARATOR, UIntPtr.Zero, null);
+            AppendMenuW(sub, MF_STRING | (protect ? MF_CHECKED : 0), (UIntPtr)CmdProtect, "Protection des oreilles");
             AppendMenuW(sub, MF_STRING, (UIntPtr)CmdBoostPanel, "Réglage précis…");
             AppendMenuW(menu, MF_POPUP, (UIntPtr)(ulong)sub.ToInt64(), "Volume des streams (expérimental)");
 
@@ -199,6 +202,7 @@ public sealed class TrayService : IDisposable
                 case CmdStartup: StartupService.Set(!StartupService.IsEnabled()); break;
                 case CmdKeepTray: s.KeepInTray = !s.KeepInTray; ConfigService.SaveSettings(s); break;
                 case CmdQuit: QuitRequested?.Invoke(); break;
+                case CmdProtect: ProtectToggleRequested?.Invoke(); break;
                 case CmdBoostPanel: BoostPanelRequested?.Invoke(); break;
                 case > CmdBoostBase: BoostRequested?.Invoke(cmd - CmdBoostBase); break;
             }

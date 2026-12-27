@@ -1,1 +1,1 @@
-Le bouton Boost est maintenant bien aligné à gauche du haut-parleur dans la barre du stream.
+La protection des oreilles du boost peut maintenant être désactivée, selon ton casque : dans le panneau Boost de Discord, dans ViiCord (« Volume streams ») ou par un clic droit sur l'icône près de l'horloge. Elle reste active par défaut.

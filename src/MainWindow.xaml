@@ -872,8 +872,15 @@
             <Slider Minimum="100" Maximum="1000" TickFrequency="25" IsSnapToTickEnabled="True"
                     SmallChange="25" LargeChange="100" Margin="0,8,0,0"
                     Value="{Binding StreamBoost, Mode=TwoWay}"/>
-            <TextBlock Text="Le son monte en douceur en quelques secondes. Les voix ne sont pas modifiées. Protection des oreilles active : si le stream est déjà fort, ViiCord réduit le boost tout seul."
+            <TextBlock Text="Le son monte en douceur en quelques secondes. Les voix ne sont pas modifiées."
                        FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0"/>
+
+            <CheckBox IsChecked="{Binding StreamProtect, Mode=TwoWay}" Margin="0,12,0,0" Cursor="Hand"
+                      Foreground="{DynamicResource TextBrush}" VerticalContentAlignment="Center">
+              <TextBlock Text="Protection des oreilles" FontSize="13" FontWeight="SemiBold"/>
+            </CheckBox>
+            <TextBlock Text="Réduit le boost tout seul quand le stream est déjà fort. À désactiver seulement si ton casque est peu puissant."
+                       FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
 
             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,16,0,14"/>
 

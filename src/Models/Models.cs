@@ -47,6 +47,9 @@ public sealed class RuntimeConfig
     /// <summary>Boost du volume des streams Discord en % (100 = désactivé, 1000 max). Expérimental.</summary>
     public int StreamBoost { get; set; } = 100;
 
+    /// <summary>Protection des oreilles : réduit le boost quand le stream est déjà fort.</summary>
+    public bool StreamProtect { get; set; } = true;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 

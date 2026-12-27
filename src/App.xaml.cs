@@ -76,6 +76,7 @@ public partial class App : Application
                 _ = window.Vm.RepairFromTrayAsync();
             }));
             _tray.BoostRequested += level => Dispatcher.BeginInvoke(new Action(() => window.Vm.SetStreamBoost(level)));
+            _tray.ProtectToggleRequested += () => Dispatcher.BeginInvoke(new Action(() => window.Vm.ToggleStreamProtect()));
             _tray.BoostPanelRequested += () => Dispatcher.BeginInvoke(new Action(() =>
             {
                 ShowMainWindow();

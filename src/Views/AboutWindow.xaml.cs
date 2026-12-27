@@ -37,7 +37,8 @@ public partial class AboutWindow : Window
 
     private static readonly HistoryItem[] History =
     {
-        new(AppInfo.Version, "Bouton Boost aligné à gauche du haut-parleur."),
+        new(AppInfo.Version, "La protection des oreilles peut être désactivée, selon ton casque."),
+        new("2.5.2", "Bouton Boost aligné à gauche du haut-parleur."),
         new("2.5.1", "ViiCord propose de relancer Discord après une mise à jour. Le bouton Boost apparaît aussi dans la fenêtre détachée."),
         new("2.5.0", "Bouton Boost directement dans Discord, à côté du haut-parleur du stream."),
         new("2.4.0", "Protection des oreilles : le boost baisse tout seul quand un stream est déjà fort."),

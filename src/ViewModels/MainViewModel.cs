@@ -547,6 +547,35 @@ public sealed class MainViewModel : ObservableObject
         StreamBoost = level;
     }
 
+    private bool _streamProtect = true;
+
+    /// <summary>Protection des oreilles : réduit le boost quand le stream est déjà fort. Active par défaut.</summary>
+    public bool StreamProtect
+    {
+        get => _streamProtect;
+        set
+        {
+            if (_streamProtect == value) return;
+            try
+            {
+                RuntimeConfig cfg = ConfigService.Read();
+                cfg.StreamProtect = value;
+                ConfigService.Save(cfg);
+                _streamProtect = value;
+                ShowToast(value ? "Protection des oreilles activée."
+                                : "Protection désactivée : baisse le boost avant d'ouvrir un stream déjà fort.");
+            }
+            catch (Exception ex) { OnError(ex); }
+            OnPropertyChanged();
+        }
+    }
+
+    public void ToggleStreamProtect()
+    {
+        SyncStreamBoost();
+        StreamProtect = !StreamProtect;
+    }
+
     public void OpenAudioPanel()
     {
         SyncStreamBoost();
@@ -556,6 +585,13 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Le boost peut aussi être changé depuis le bouton placé dans Discord : on relit la valeur enregistrée.</summary>
     private void SyncStreamBoost()
     {
+        try
+        {
+            bool protect = ConfigService.Read().StreamProtect;
+            if (protect != _streamProtect) { _streamProtect = protect; OnPropertyChanged(nameof(StreamProtect)); }
+        }
+        catch { }
+
         if (_boostSaveTimer.IsEnabled) return;      // un réglage fait ici est en cours d'enregistrement
         int saved = ReadStreamBoost();
         if (saved == _streamBoost) return;
