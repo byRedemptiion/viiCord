@@ -1,1 +1,1 @@
-Un bouton Boost apparaît directement dans Discord quand tu regardes un stream, à gauche du haut-parleur : un clic ouvre le curseur (jusqu'à 1000 %). La protection des oreilles réduit le boost toute seule si le stream est déjà fort. Relance Discord une fois après la mise à jour.
+Après une mise à jour, ViiCord propose de relancer Discord lui-même : sans ça, les nouveautés n'apparaissaient pas. Le bouton Boost est aussi disponible dans la fenêtre détachée du stream.

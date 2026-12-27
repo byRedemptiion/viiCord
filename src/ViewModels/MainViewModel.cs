@@ -1508,9 +1508,26 @@ public sealed class MainViewModel : ObservableObject
         ShowToast($"Aléatoire auto activé sur {eligible.Count} catégorie(s). Si Discord est ouvert, relance-le une fois.");
     }
 
-    /// <summary>Le script installé dans le dossier ViiCord vient d'être mis à jour : Discord doit le relire.</summary>
-    public void NotifyModuleUpdated() =>
-        ShowToast("Le module ViiCord de Discord a été mis à jour : relance Discord pour en profiter.");
+    /// <summary>
+    /// Le module de Discord vient d'être mis à jour. Si Discord tourne, il utilise encore l'ancien :
+    /// on propose de le relancer tout de suite, sinon les nouveautés n'apparaissent pas.
+    /// </summary>
+    public async Task OfferDiscordRestartAsync()
+    {
+        if (!DiscordLifecycle.IsRunning() || _snapshot.Core is not { } core) return;
+
+        if (!_dialogs.Confirm(
+                "ViiCord a été mis à jour, mais Discord utilise encore l'ancienne version.\n\n" +
+                "Relancer Discord maintenant ? Si tu es en vocal, tu seras déconnecté quelques secondes.",
+                "ViiCord — Relancer Discord"))
+        {
+            ShowToast("Pense à relancer Discord pour profiter des nouveautés.");
+            return;
+        }
+
+        try { await RunWithDiscordClosedAsync(core, () => { }, "Relance de Discord…", confirm: false); }
+        catch (Exception ex) { OnError(ex); }
+    }
 
     /// <summary>Tire au hasard un favori par catégorie (là où il y en a) et l'applique d'un coup.</summary>
     private async Task RandomizeAsync()

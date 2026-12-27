@@ -92,7 +92,12 @@ public partial class MainWindow : Window
             try
             {
                 await _vm.ScanAsync();
-                if (HookService.RefreshLoaderIfStale()) _vm.NotifyModuleUpdated();
+                if (HookService.RefreshLoaderIfStale())
+                {
+                    if (!_startedHidden) await _vm.OfferDiscordRestartAsync();
+                    else if (DiscordLifecycle.IsRunning())
+                        ((App)Application.Current).TrayBalloon("ViiCord mis à jour", "Relance Discord pour profiter des nouveautés.");
+                }
                 if (!_startedHidden)
                 {
                     await _vm.ShowOnboardingAsync();      // écran de bienvenue (tout premier lancement)

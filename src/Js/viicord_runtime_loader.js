@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.9.0";
+const LOADER_VERSION = "1.10.0";
 
 function log(message) {
   try {
@@ -173,7 +173,17 @@ function buildRendererCode(payload) {
     try {
       const raw = Number(${JSON.stringify(payload.streamBoost)});
       globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(1000, raw)) : 100;
+      // Fenêtre détachée : Discord la pilote depuis sa fenêtre principale, c'est donc elle qui y pose le bouton.
+      try {
+        const parent = globalThis.opener;
+        if (parent && parent !== globalThis && parent.__VIICORD_BOOST_DOCS) {
+          parent.__VIICORD_BOOST_DOCS.add(document);
+          console.log("[ViiCordSafe] STREAM_POPOUT_LINKED");
+          return;
+        }
+      } catch {}
       if (globalThis.__VIICORD_BOOST_RUNNING) return;
+      globalThis.__VIICORD_BOOST_DOCS = globalThis.__VIICORD_BOOST_DOCS || new Set();
       globalThis.__VIICORD_BOOST_RUNNING = true;
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
@@ -391,7 +401,6 @@ function buildRendererCode(payload) {
 
       // ---- Bouton « Boost » dans la barre du stream, à gauche du haut-parleur de Discord ----
       // Le haut-parleur est reconnu par ses propriétés (stream + utilisateur), pas par ses classes CSS qui changent souvent.
-      let ui = null;
       const isStreamVolume = el => {
         try {
           const key = Object.keys(el).find(k => k.startsWith("__reactFiber$"));
@@ -404,8 +413,8 @@ function buildRendererCode(payload) {
         return false;
       };
 
-      const make = (tag, style, text) => {
-        const el = document.createElement(tag);
+      const makeIn = doc => (tag, style, text) => {
+        const el = doc.createElement(tag);
         Object.assign(el.style, style || {});
         if (text) el.textContent = text;
         return el;
@@ -416,7 +425,8 @@ function buildRendererCode(payload) {
         log("STREAM_BOOST_SET value=" + globalThis.__VIICORD_STREAM_BOOST);      // enregistré par le module principal
       };
 
-      const buildUi = reference => {
+      const buildUi = (reference, doc) => {
+        const make = makeIn(doc);
         const GOLD = "#e6bd55";
         const root = make("div", { position: "relative", display: "flex", alignItems: "center" });
         root.className = reference.className;
@@ -429,10 +439,10 @@ function buildRendererCode(payload) {
         button.title = "Boost du volume du stream (ViiCord)";
 
         const NS = "http://www.w3.org/2000/svg";
-        const svg = document.createElementNS(NS, "svg");
+        const svg = doc.createElementNS(NS, "svg");
         svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "22"); svg.setAttribute("height", "22");
         [[3, 10, 4], [7.5, 7, 10], [12, 3, 18], [16.5, 7, 10], [21, 10, 4]].forEach(b => {
-          const r = document.createElementNS(NS, "rect");
+          const r = doc.createElementNS(NS, "rect");
           r.setAttribute("x", String(b[0] - 1.25)); r.setAttribute("y", String(b[1])); r.setAttribute("width", "2.5");
           r.setAttribute("height", String(b[2])); r.setAttribute("rx", "1.25"); r.setAttribute("fill", "currentColor");
           svg.appendChild(r);
@@ -462,7 +472,7 @@ function buildRendererCode(payload) {
           badge.style.display = on ? "" : "none";
           button.style.color = on ? GOLD : "#b5bac1";
           value.textContent = on ? v + " %" : "Désactivé";
-          if (document.activeElement !== slider || panel.style.display === "none") slider.value = String(v);
+          if (doc.activeElement !== slider || panel.style.display === "none") slider.value = String(v);
           note.textContent = !on ? "Les voix ne sont pas modifiées." :
             root.viicordLimited ? "Stream déjà fort : boost réduit pour protéger tes oreilles." : "Le son monte en douceur.";
         };
@@ -477,33 +487,55 @@ function buildRendererCode(payload) {
         slider.addEventListener("keydown", event => { if (event.key === "Escape") toggle(false); });
         off.addEventListener("click", () => { commit(100); slider.value = "100"; refresh(); });
         const outside = event => {
-          if (!root.isConnected) { document.removeEventListener("pointerdown", outside, true); return; }
+          if (!root.isConnected) { doc.removeEventListener("pointerdown", outside, true); return; }
           if (!root.contains(event.target)) toggle(false);
         };
-        document.addEventListener("pointerdown", outside, true);
+        doc.addEventListener("pointerdown", outside, true);
         refresh();
         return { root, refresh };
       };
 
       let uiLogged = false;
+      const uis = new Map();      // document -> bouton
       const syncUi = streams => {
         if (typeof document === "undefined") return;
-        if (!streams.length) { if (ui) { ui.root.remove(); ui = null; } return; }
-        if (!ui || !ui.root.isConnected || !ui.root.nextElementSibling || !ui.anchor.isConnected) {
-          if (ui) { ui.root.remove(); ui = null; }
-          for (const el of document.querySelectorAll("[role=button][aria-label], button[aria-label]")) {
-            if (!el.querySelector("svg") || !isStreamVolume(el)) continue;
-            const anchor = el.parentElement;
-            if (!anchor || !anchor.parentElement) continue;
-            ui = buildUi(anchor);
-            ui.anchor = anchor;
-            anchor.parentElement.insertBefore(ui.root, anchor);
-            if (!uiLogged) { uiLogged = true; log("STREAM_BUTTON_READY"); }
-            break;
+        const limited = streams.some(c => stateOf(c).limited);
+        const docs = [document, ...globalThis.__VIICORD_BOOST_DOCS];
+        for (const doc of docs) {
+          let ui = uis.get(doc) || null;
+          let gone = false;
+          try { gone = doc !== document && (!doc.defaultView || doc.defaultView.closed); } catch { gone = true; }
+          if (gone) { globalThis.__VIICORD_BOOST_DOCS.delete(doc); uis.delete(doc); continue; }
+          if (!streams.length) { if (ui) { ui.root.remove(); uis.delete(doc); } continue; }
+
+          if (!ui || !ui.root.isConnected || !ui.anchor.isConnected || ui.root.nextElementSibling !== ui.anchor) {
+            if (ui) { ui.root.remove(); uis.delete(doc); ui = null; }
+            for (const el of doc.querySelectorAll("[role=button][aria-label], button[aria-label]")) {
+              if (!el.querySelector("svg") || !isStreamVolume(el)) continue;
+              const anchor = el.parentElement;
+              if (!anchor || !anchor.parentElement) continue;
+              ui = buildUi(anchor, doc);
+              ui.anchor = anchor;
+              anchor.parentElement.insertBefore(ui.root, anchor);
+              uis.set(doc, ui);
+              if (!uiLogged) { uiLogged = true; log("STREAM_BUTTON_READY popout=" + (doc !== document)); }
+              break;
+            }
           }
+          if (ui) { ui.root.viicordLimited = limited; ui.refresh(); }
         }
-        if (ui) { ui.root.viicordLimited = streams.some(c => stateOf(c).limited); ui.refresh(); }
+        if (streams.length && !uis.size) {
+          if (++uiMisses === 40) {      // 20 s sans trouver la barre : on note ce qui est visible, sans aucun texte
+            const seen = docs.map(d => { try {
+              let fibers = 0, buttons = 0;
+              for (const el of d.querySelectorAll("[aria-label]")) if (el.querySelector("svg")) { buttons++; if (Object.keys(el).some(x => x.startsWith("__reactFiber$"))) fibers++; }
+              return buttons + "/" + fibers + "/" + d.querySelectorAll("video").length;
+            } catch (e) { return String(e).slice(0, 60); } }).join(" ");
+            log("STREAM_BUTTON_NOT_FOUND buttons/react/video=" + seen);
+          }
+        } else uiMisses = 0;
       };
+      let uiMisses = 0;
 
       const tick = () => {
         const all = connections(store.getMediaEngine());
