@@ -613,7 +613,7 @@
                       <Style TargetType="Grid">
                         <Setter Property="Visibility" Value="Collapsed"/>
                         <Style.Triggers>
-                          <DataTrigger Binding="{Binding DataContext.IsRandomPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                          <DataTrigger Binding="{Binding DataContext.IsShufflePage, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                             <Setter Property="Visibility" Value="Visible"/>
                           </DataTrigger>
                         </Style.Triggers>
@@ -715,6 +715,71 @@
                                 Height="36" Margin="0,0,8,8" Padding="14,5" FontSize="13"
                                 Command="{Binding RestoreAllCommand}"/>
                       </WrapPanel>
+                    </StackPanel>
+                  </Grid>
+
+                  <!-- ============ Page « Audio » ============ -->
+                  <Grid Grid.Column="2" VerticalAlignment="Center"
+                        DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <Grid.Style>
+                      <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding DataContext.IsAudioPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Grid.Style>
+
+                    <StackPanel>
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="Auto"/>
+                          <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="52" Height="52" CornerRadius="15"
+                                Background="{DynamicResource AccentSoftBrush}"
+                                BorderBrush="{DynamicResource AccentLineBrush}" BorderThickness="1">
+                          <TextBlock Text="🔊" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0,0,0">
+                          <TextBlock Text="Audio" FontFamily="{DynamicResource DisplayFont}"
+                                     FontSize="{DynamicResource H1Size}" FontWeight="ExtraBold"/>
+                          <TextBlock Text="le son des streams est trop faible ?" FontSize="12"
+                                     Foreground="{DynamicResource MutedBrush}"/>
+                        </StackPanel>
+                      </Grid>
+
+                      <TextBlock Text="Boost du volume des streams (expérimental)" FontSize="14" FontWeight="SemiBold"
+                                 Margin="0,16,0,0"/>
+                      <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Slider Minimum="100" Maximum="300" TickFrequency="10" IsSnapToTickEnabled="True"
+                                Value="{Binding StreamBoost, Mode=TwoWay}" VerticalAlignment="Center"
+                                ToolTip="Multiplie le volume des streams regardés dans Discord. Au-delà de 200 % le son peut saturer."/>
+                        <TextBlock Grid.Column="1" Text="{Binding StreamBoostText}" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource Accent2Brush}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                      </Grid>
+                      <TextBlock Text="Après un changement : relance Discord une fois, puis bouge un peu le curseur de volume du stream. Au-delà de 200 %, le son peut saturer."
+                                 FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0"/>
+
+                      <WrapPanel Margin="0,16,0,0">
+                        <Button Content="Mélangeur de volume Windows" Style="{StaticResource CompactButtonStyle}"
+                                Height="40" Margin="0,0,8,8" Padding="14,5" FontSize="13"
+                                Command="{Binding OpenVolumeMixerCommand}"
+                                ToolTip="Vérifie que Discord n'est pas réglé plus bas que les autres applications."/>
+                        <Button Content="Réglage « Communications »" Style="{StaticResource CompactButtonStyle}"
+                                Height="40" Margin="0,0,8,8" Padding="14,5" FontSize="13"
+                                Command="{Binding OpenCommunicationsCommand}"
+                                ToolTip="Choisis « Ne rien faire » pour que Windows ne baisse plus les sons pendant un appel."/>
+                      </WrapPanel>
+
+                      <TextBlock Text="Astuce : dans Discord, Paramètres vocaux et vidéo, mets l'« Atténuation » à 0 % pour que Discord ne baisse pas les autres sons."
+                                 FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                     </StackPanel>
                   </Grid>
                 </Grid>

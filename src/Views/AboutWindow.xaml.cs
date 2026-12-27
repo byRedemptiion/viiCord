@@ -17,6 +17,7 @@ public partial class AboutWindow : Window
         "Personnalisation des sons Discord",
         "Reste actif près de l'horloge, démarrage avec Windows (option)",
         "Réparation automatique après une mise à jour de Discord",
+        "Page Audio : boost du volume des streams (expérimental)",
         "Messages",
         "Utilisateur qui rejoint / quitte",
         "Appels entrants et sortants",
@@ -36,7 +37,8 @@ public partial class AboutWindow : Window
 
     private static readonly HistoryItem[] History =
     {
-        new(AppInfo.Version, "ViiCord reste actif près de l'horloge (option), démarre avec Windows (option) et se répare tout seul après une mise à jour de Discord."),
+        new(AppInfo.Version, "Nouvelle page Audio : boost du volume des streams (expérimental) et raccourcis vers les réglages de volume de Windows."),
+        new("2.1.0", "ViiCord reste actif près de l'horloge (option), démarre avec Windows (option) et se répare tout seul après une mise à jour de Discord."),
         new("2.0.3", "Nouvelle icône propre : logo dans un cadre noir et or en forme d'onde sonore."),
         new("2.0.2", "Bannières mieux détourées : le fond sombre autour du logo disparaît."),
         new("2.0.1", "Nouveau logo et icône. Une bannière ViiCord aux couleurs de chaque ambiance. Premium noir et or passe en premier."),

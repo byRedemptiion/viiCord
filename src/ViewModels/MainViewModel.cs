@@ -450,18 +450,22 @@ public sealed class MainViewModel : ObservableObject
     public int PageDirection { get; private set; } = 1;
     public int PageIndex => _pageIndex;
     public int PageCount => Tabs.Count;
-    public bool IsRandomPage => _pageIndex >= PageCount - 1;
+    /// <summary>Vrai sur toute page qui n'est pas un événement (Aléatoire et Audio) : la carte d'événement est alors masquée.</summary>
+    public bool IsRandomPage => _pageIndex >= PageCount - 2;
+    public bool IsShufflePage => _pageIndex == PageCount - 2;
+    public bool IsAudioPage => _pageIndex == PageCount - 1;
     public string PageCounter => $"{_pageIndex + 1} / {PageCount}";
 
     /// <summary>Carte affichée. Sur la page « Aléatoire » : la dernière carte (masquée, jamais utilisée).</summary>
-    public EventCardViewModel CurrentCard => AllCards.ElementAt(Math.Min(_pageIndex, PageCount - 2));
+    public EventCardViewModel CurrentCard => AllCards.ElementAt(Math.Min(_pageIndex, PageCount - 3));
 
     private void BuildTabs()
     {
         int i = 0;
         foreach (EventCardViewModel card in AllCards)
             Tabs.Add(new PageTab(i++, TabTitles.TryGetValue(card.Id, out string? t) ? t : card.Title));
-        Tabs.Add(new PageTab(i, "Aléatoire"));
+        Tabs.Add(new PageTab(i++, "Aléatoire"));
+        Tabs.Add(new PageTab(i, "Audio"));
         Tabs[0].IsActive = true;
     }
 
@@ -483,10 +487,71 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(PageDirection));
         OnPropertyChanged(nameof(CurrentCard));
         OnPropertyChanged(nameof(IsRandomPage));
+        OnPropertyChanged(nameof(IsShufflePage));
+        OnPropertyChanged(nameof(IsAudioPage));
         OnPropertyChanged(nameof(PageCounter));
         OnPropertyChanged(nameof(PageIndex));            // en dernier : l'animation lit les autres valeurs
         CommandManager.InvalidateRequerySuggested();
     }
+
+    // ---------------------------------------------------------------- page « Audio »
+
+    private int _streamBoost = ReadStreamBoost();
+    private readonly System.Windows.Threading.DispatcherTimer _boostSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    private bool _boostTimerWired;
+
+    private static int ReadStreamBoost()
+    {
+        try { return Math.Clamp(ConfigService.Read().StreamBoost, 100, 300); }
+        catch { return 100; }
+    }
+
+    /// <summary>Boost du volume des streams Discord (100 = désactivé). Expérimental.</summary>
+    public int StreamBoost
+    {
+        get => _streamBoost;
+        set
+        {
+            int v = Math.Clamp(value, 100, 300);
+            if (_streamBoost == v) return;
+            _streamBoost = v;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StreamBoostText));
+
+            if (!_boostTimerWired)
+            {
+                _boostTimerWired = true;
+                _boostSaveTimer.Tick += (_, _) =>
+                {
+                    _boostSaveTimer.Stop();
+                    try
+                    {
+                        RuntimeConfig cfg = ConfigService.Read();
+                        cfg.StreamBoost = _streamBoost;
+                        ConfigService.Save(cfg);
+                        ShowToast(_streamBoost <= 100
+                            ? "Boost des streams désactivé. Relance Discord."
+                            : $"Boost des streams réglé à {_streamBoost} %. Relance Discord une fois.");
+                    }
+                    catch (Exception ex) { OnError(ex); }
+                };
+            }
+            _boostSaveTimer.Stop();
+            _boostSaveTimer.Start();      // on enregistre une fois le curseur lâché
+        }
+    }
+
+    public string StreamBoostText => _streamBoost <= 100 ? "Désactivé" : $"{_streamBoost} %";
+
+    private static void OpenWindowsTarget(string file, string args)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args) { UseShellExecute = true }); }
+        catch { }
+    }
+
+    public ICommand OpenVolumeMixerCommand { get; } = new RelayCommand(() => OpenWindowsTarget("ms-settings:apps-volume", ""));
+    public ICommand OpenCommunicationsCommand { get; } = new RelayCommand(() =>
+        OpenWindowsTarget("rundll32.exe", "shell32.dll,Control_RunDLL mmsys.cpl,,3"));
 
     /// <summary>Nombre de favoris ★ par catégorie : une catégorie est « prête » pour l'aléatoire auto à partir de 2.</summary>
     private void RefreshFavoriteInfos()

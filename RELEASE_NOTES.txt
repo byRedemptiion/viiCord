@@ -1,1 +1,1 @@
-ViiCord reste maintenant actif près de l'horloge quand tu fermes la fenêtre (clic droit sur l'icône pour quitter ou régler les options). Après une mise à jour de Discord, ViiCord se répare tout seul dès que Discord est fermé, ou te prévient s'il est ouvert. Option : démarrer avec Windows.
+Nouvelle page « Audio » dans le carrousel : un curseur pour augmenter le volume des streams regardés dans Discord (expérimental, relance Discord une fois), et des boutons vers le mélangeur de volume et le réglage « Communications » de Windows.

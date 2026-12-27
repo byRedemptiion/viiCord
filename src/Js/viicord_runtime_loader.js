@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.4.0";
+const LOADER_VERSION = "1.5.0";
 
 function log(message) {
   try {
@@ -32,7 +32,7 @@ function mimeFor(file) {
 }
 
 function readPayload() {
-  const payload = { sounds: {}, needles: {} };
+  const payload = { sounds: {}, needles: {}, streamBoost: 100 };
 
   try {
     if (!fs.existsSync(CONFIG)) {
@@ -41,6 +41,10 @@ function readPayload() {
     }
 
     const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+
+    // V1.5.0 : boost du volume des streams (expérimental, 100 = désactivé).
+    const boostRaw = Number(cfg.streamBoost);
+    payload.streamBoost = Number.isFinite(boostRaw) ? Math.max(100, Math.min(300, Math.round(boostRaw))) : 100;
 
     for (const target of Array.isArray(cfg.targets) ? cfg.targets : []) {
       const id = String(target?.id || "");
@@ -2117,6 +2121,81 @@ function buildRendererCode(payload) {
       "; notification=" +
       Boolean(finalDiscordLayer && finalDiscordLayer.notification)
     );
+
+  })();
+
+  // V1.5.0 — Boost du volume des streams (expérimental). Totalement isolé du reste : à 100 il ne fait rien.
+  (() => {
+    try {
+      const incomingBoost = ${JSON.stringify(payload.streamBoost)};
+      const boost = Number.isFinite(Number(incomingBoost)) ? Math.max(100, Math.min(300, Number(incomingBoost))) : 100;
+      globalThis.__VIICORD_STREAM_BOOST = boost;
+      if (boost <= 100 || globalThis.__VIICORD_STREAM_BOOST_DONE) return;
+
+      const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
+      const getRequire = () => {
+        if (globalThis.__VIICORD_WEBPACK_REQUIRE) return globalThis.__VIICORD_WEBPACK_REQUIRE;
+        const chunks = globalThis.webpackChunkdiscord_app;
+        if (!chunks || typeof chunks.push !== "function") return null;
+        let req = null;
+        chunks.push([["viicord_boost_" + Date.now()], {}, r => { req = r; }]);
+        try { if (Array.isArray(chunks)) chunks.pop(); } catch {}
+        if (req) globalThis.__VIICORD_WEBPACK_REQUIRE = req;
+        return req;
+      };
+
+      const tryWrap = () => {
+        const req = getRequire();
+        if (!req || !req.c) return false;
+
+        // On ne lit que les modules déjà chargés par Discord (aucun module n'est exécuté par ViiCord).
+        for (const mod of Object.values(req.c)) {
+          const ex = mod && mod.exports;
+          if (!ex || (typeof ex !== "object" && typeof ex !== "function")) continue;
+
+          const candidates = [ex];
+          try { for (const key of Object.keys(ex)) { const v = ex[key]; if (v && typeof v === "object") candidates.push(v); } } catch {}
+
+          for (const obj of candidates) {
+            let original = null;
+            try { original = obj.setLocalVolume; } catch { continue; }
+            if (typeof original !== "function") continue;
+            if (typeof obj.setOutputVolume !== "function" && typeof obj.setInputVolume !== "function") continue;
+
+            const wrapped = function (userId, volume, context, ...rest) {
+              let next = volume;
+              try {
+                const factor = Number(globalThis.__VIICORD_STREAM_BOOST || 100);
+                if (factor > 100 && typeof next === "number" && String(context || "").toLowerCase().includes("stream")) {
+                  next = Math.min(next * factor / 100, 400);
+                  log("STREAM_BOOST_APPLIED from=" + volume + " to=" + next);
+                }
+              } catch {}
+              return original.call(this, userId, next, context, ...rest);
+            };
+
+            try { obj.setLocalVolume = wrapped; } catch { continue; }
+            if (obj.setLocalVolume === wrapped) {
+              globalThis.__VIICORD_STREAM_BOOST_DONE = true;
+              log("STREAM_BOOST_WRAPPED factor=" + globalThis.__VIICORD_STREAM_BOOST);
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        let ok = false;
+        try { ok = tryWrap(); } catch {}
+        if (ok || tries >= 15) {
+          clearInterval(timer);
+          if (!ok) log("STREAM_BOOST_NOT_FOUND tries=" + tries);
+        }
+      }, 4000);
+    } catch {}
   })();`;
 }
 

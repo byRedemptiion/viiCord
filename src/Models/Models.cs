@@ -44,6 +44,9 @@ public sealed class RuntimeConfig
     public int Version { get; set; } = 2;
     public List<TargetEntry> Targets { get; set; } = new();
 
+    /// <summary>Boost du volume des streams Discord en % (100 = désactivé, 300 max). Expérimental.</summary>
+    public int StreamBoost { get; set; } = 100;
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
