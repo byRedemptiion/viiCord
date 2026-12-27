@@ -1,1 +1,1 @@
-Nouvelle page « Audio » dans le carrousel : un curseur pour augmenter le volume des streams regardés dans Discord (expérimental, relance Discord une fois), et des boutons vers le mélangeur de volume et le réglage « Communications » de Windows.
+Le réglage du volume des streams quitte les catégories de sons : il est maintenant dans OUTILS, « Volume streams ». Il se règle aussi par un clic droit sur l'icône ViiCord près de l'horloge.

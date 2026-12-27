@@ -50,10 +50,11 @@ public sealed class TrayService : IDisposable
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2;
     private const uint NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4, NIF_INFO = 0x10;
     private const uint NIIF_INFO = 1;
-    private const uint MF_STRING = 0, MF_CHECKED = 8, MF_SEPARATOR = 0x800;
+    private const uint MF_STRING = 0, MF_CHECKED = 8, MF_SEPARATOR = 0x800, MF_POPUP = 0x10;
     private const uint TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 2;
 
-    private const int CmdOpen = 1, CmdRepair = 2, CmdAutoRepair = 3, CmdStartup = 4, CmdKeepTray = 5, CmdQuit = 6;
+    private const int CmdOpen = 1, CmdRepair = 2, CmdAutoRepair = 3, CmdStartup = 4, CmdKeepTray = 5, CmdQuit = 6, CmdBoostPanel = 7, CmdBoostBase = 1000;
+    private static readonly int[] BoostLevels = { 100, 125, 150, 200, 250, 300 };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA
@@ -97,6 +98,8 @@ public sealed class TrayService : IDisposable
     public event Action? OpenRequested;
     public event Action? RepairRequested;
     public event Action? QuitRequested;
+    public event Action<int>? BoostRequested;
+    public event Action? BoostPanelRequested;
 
     public TrayService()
     {
@@ -165,6 +168,17 @@ public sealed class TrayService : IDisposable
         {
             AppendMenuW(menu, MF_STRING, (UIntPtr)CmdOpen, "Ouvrir ViiCord");
             AppendMenuW(menu, MF_STRING, (UIntPtr)CmdRepair, "Réparer maintenant (relance Discord)");
+
+            int boost = 100;
+            try { boost = ConfigService.Read().StreamBoost; } catch { }
+            IntPtr sub = CreatePopupMenu();      // détruit avec le menu principal
+            foreach (int level in BoostLevels)
+                AppendMenuW(sub, MF_STRING | (level == boost ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdBoostBase + level),
+                    level == 100 ? "Désactivé" : level + " %");
+            AppendMenuW(sub, MF_SEPARATOR, UIntPtr.Zero, null);
+            AppendMenuW(sub, MF_STRING, (UIntPtr)CmdBoostPanel, "Réglage précis…");
+            AppendMenuW(menu, MF_POPUP, (UIntPtr)(ulong)sub.ToInt64(), "Volume des streams (expérimental)");
+
             AppendMenuW(menu, MF_SEPARATOR, UIntPtr.Zero, null);
             AppendMenuW(menu, MF_STRING | (s.AutoRepair ? MF_CHECKED : 0), (UIntPtr)CmdAutoRepair, "Réparation automatique après une mise à jour de Discord");
             AppendMenuW(menu, MF_STRING | (StartupService.IsEnabled() ? MF_CHECKED : 0), (UIntPtr)CmdStartup, "Démarrer avec Windows");
@@ -185,6 +199,8 @@ public sealed class TrayService : IDisposable
                 case CmdStartup: StartupService.Set(!StartupService.IsEnabled()); break;
                 case CmdKeepTray: s.KeepInTray = !s.KeepInTray; ConfigService.SaveSettings(s); break;
                 case CmdQuit: QuitRequested?.Invoke(); break;
+                case CmdBoostPanel: BoostPanelRequested?.Invoke(); break;
+                case > CmdBoostBase: BoostRequested?.Invoke(cmd - CmdBoostBase); break;
             }
         }
         finally { DestroyMenu(menu); }

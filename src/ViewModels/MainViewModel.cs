@@ -450,22 +450,18 @@ public sealed class MainViewModel : ObservableObject
     public int PageDirection { get; private set; } = 1;
     public int PageIndex => _pageIndex;
     public int PageCount => Tabs.Count;
-    /// <summary>Vrai sur toute page qui n'est pas un événement (Aléatoire et Audio) : la carte d'événement est alors masquée.</summary>
-    public bool IsRandomPage => _pageIndex >= PageCount - 2;
-    public bool IsShufflePage => _pageIndex == PageCount - 2;
-    public bool IsAudioPage => _pageIndex == PageCount - 1;
+    public bool IsRandomPage => _pageIndex >= PageCount - 1;
     public string PageCounter => $"{_pageIndex + 1} / {PageCount}";
 
     /// <summary>Carte affichée. Sur la page « Aléatoire » : la dernière carte (masquée, jamais utilisée).</summary>
-    public EventCardViewModel CurrentCard => AllCards.ElementAt(Math.Min(_pageIndex, PageCount - 3));
+    public EventCardViewModel CurrentCard => AllCards.ElementAt(Math.Min(_pageIndex, PageCount - 2));
 
     private void BuildTabs()
     {
         int i = 0;
         foreach (EventCardViewModel card in AllCards)
             Tabs.Add(new PageTab(i++, TabTitles.TryGetValue(card.Id, out string? t) ? t : card.Title));
-        Tabs.Add(new PageTab(i++, "Aléatoire"));
-        Tabs.Add(new PageTab(i, "Audio"));
+        Tabs.Add(new PageTab(i, "Aléatoire"));
         Tabs[0].IsActive = true;
     }
 
@@ -487,14 +483,18 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(PageDirection));
         OnPropertyChanged(nameof(CurrentCard));
         OnPropertyChanged(nameof(IsRandomPage));
-        OnPropertyChanged(nameof(IsShufflePage));
-        OnPropertyChanged(nameof(IsAudioPage));
         OnPropertyChanged(nameof(PageCounter));
         OnPropertyChanged(nameof(PageIndex));            // en dernier : l'animation lit les autres valeurs
         CommandManager.InvalidateRequerySuggested();
     }
 
-    // ---------------------------------------------------------------- page « Audio »
+    // ---------------------------------------------------------------- outil « Volume des streams »
+
+    private bool _isAudioPanelOpen;
+    public bool IsAudioPanelOpen { get => _isAudioPanelOpen; set => Set(ref _isAudioPanelOpen, value); }
+    public ICommand OpenAudioPanelCommand => _openAudioPanel ??= new RelayCommand(() => IsAudioPanelOpen = true);
+    public ICommand CloseAudioPanelCommand => _closeAudioPanel ??= new RelayCommand(() => IsAudioPanelOpen = false);
+    private ICommand? _openAudioPanel, _closeAudioPanel;
 
     private int _streamBoost = ReadStreamBoost();
     private readonly System.Windows.Threading.DispatcherTimer _boostSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };

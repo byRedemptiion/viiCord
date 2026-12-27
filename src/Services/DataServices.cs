@@ -154,7 +154,13 @@ public static class ConfigService
             Save(cfg);
     }
 
-    public static void ClearAll() => Save(new RuntimeConfig());
+    /// <summary>Retire tous les sons ; le boost des streams est un réglage à part, il est conservé.</summary>
+    public static void ClearAll()
+    {
+        int boost = 100;
+        try { boost = Read().StreamBoost; } catch { }
+        Save(new RuntimeConfig { StreamBoost = boost });
+    }
 
     public static void SetVolume(string targetId, int volume)
     {

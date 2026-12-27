@@ -362,7 +362,7 @@ public partial class MainWindow : Window
         // Liste déroulante ouverte, curseur en cours de réglage… : la molette leur appartient.
         if (System.Windows.Input.Mouse.Captured != null && !ReferenceEquals(System.Windows.Input.Mouse.Captured, Stage)) return;
         if (IsInteractive(e.OriginalSource as DependencyObject)) return;
-        if (_vm.IsOnboardingOpen || _vm.IsColorPickerOpen) return;
+        if (_vm.IsOnboardingOpen || _vm.IsColorPickerOpen || _vm.IsAudioPanelOpen) return;
 
         if ((DateTime.UtcNow - _lastWheel).TotalMilliseconds < 280) { e.Handled = true; return; }
         _lastWheel = DateTime.UtcNow;
@@ -374,9 +374,15 @@ public partial class MainWindow : Window
     /// <summary>Flèches ← → du clavier, sauf quand on règle un curseur, une liste ou un champ de texte.</summary>
     private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == System.Windows.Input.Key.Escape && _vm.IsAudioPanelOpen)
+        {
+            _vm.IsAudioPanelOpen = false;
+            e.Handled = true;
+            return;
+        }
         if (e.Key != System.Windows.Input.Key.Left && e.Key != System.Windows.Input.Key.Right) return;
         if (System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
-        if (_vm.IsOnboardingOpen || _vm.IsColorPickerOpen) return;
+        if (_vm.IsOnboardingOpen || _vm.IsColorPickerOpen || _vm.IsAudioPanelOpen) return;
 
         if (System.Windows.Input.Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase
             or System.Windows.Controls.Primitives.Selector
