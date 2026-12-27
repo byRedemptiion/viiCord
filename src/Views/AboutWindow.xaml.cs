@@ -37,7 +37,8 @@ public partial class AboutWindow : Window
 
     private static readonly HistoryItem[] History =
     {
-        new(AppInfo.Version, "Boost des streams refait : il agit directement sur le son du stream, sans toucher aux voix."),
+        new(AppInfo.Version, "Boost des streams : mesure du niveau sonore réel dans le diagnostic."),
+        new("2.2.2", "Boost des streams refait : il agit directement sur le son du stream, sans toucher aux voix."),
         new("2.2.1", "Le volume des streams passe dans OUTILS, et se règle aussi par un clic droit sur l'icône près de l'horloge."),
         new("2.2.0", "Nouvelle page Audio : boost du volume des streams (expérimental) et raccourcis vers les réglages de volume de Windows."),
         new("2.1.0", "ViiCord reste actif près de l'horloge (option), démarre avec Windows (option) et se répare tout seul après une mise à jour de Discord."),

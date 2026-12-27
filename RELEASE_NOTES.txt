@@ -1,1 +1,1 @@
-Boost du volume des streams refait (toujours expérimental) : il agit directement sur le son du stream et s'ajuste en quelques secondes, sans toucher aux voix. Relance Discord une fois après la mise à jour.
+Boost du volume des streams (expérimental) : le diagnostic mesure maintenant le niveau sonore réel du stream, pour trouver pourquoi le boost ne s'entend pas chez certains. Relance Discord une fois après la mise à jour.

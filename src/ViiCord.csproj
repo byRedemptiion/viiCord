@@ -13,9 +13,9 @@
     <ApplicationIcon>Assets\ViiCord.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
-    <Version>2.2.2</Version>
-    <AssemblyVersion>2.2.2.0</AssemblyVersion>
-    <FileVersion>2.2.2.0</FileVersion>
+    <Version>2.2.3</Version>
+    <AssemblyVersion>2.2.3.0</AssemblyVersion>
+    <FileVersion>2.2.3.0</FileVersion>
     <Authors>byRedemptiion</Authors>
     <Product>ViiCord</Product>
     <Description>ViiCord — personnalisation des sons Discord</Description>

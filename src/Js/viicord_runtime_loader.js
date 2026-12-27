@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.6.0";
+const LOADER_VERSION = "1.6.1";
 
 function log(message) {
   try {
@@ -247,15 +247,41 @@ function buildRendererCode(payload) {
       };
       const isStream = c => { try { return String(c.context || "").toLowerCase() === "stream"; } catch { return false; } };
 
+      // Seulement les personnes réellement présentes sur ce stream (jamais son propre compte).
       const userIds = c => {
         const ids = new Set();
-        for (const k of ["localVolumes", "remoteAudioSSRCs", "remoteVideoSSRCs", "ssrcs"]) {
-          try { for (const id of Object.keys(c[k] || {})) if (isId(id)) ids.add(id); } catch {}
-        }
+        try { for (const [id, ssrc] of Object.entries(c.remoteAudioSSRCs || {})) if (isId(id) && ssrc) ids.add(id); } catch {}
         try { if (isId(c.streamUserId)) ids.add(String(c.streamUserId)); } catch {}
-        try { for (const id of Object.keys(bases.get(c) || {})) ids.add(id); } catch {}
-        try { if (c.userId) ids.delete(String(c.userId)); } catch {}
+        try { ids.delete(String(c.userId)); } catch {}
         return [...ids];
+      };
+
+      // Mesure du niveau sonore réellement joué (aucun identifiant ni nom dans le journal).
+      let samples = [], ticks = 0, reports = 0;
+      const measure = async c => {
+        if (reports >= 60 || !isFn(c, "getStats")) return;
+        try {
+          const stats = await c.getStats();
+          const inbound = stats && stats.rtp && stats.rtp.inbound || {};
+          let level = 0, found = 0;
+          for (const id of userIds(c)) for (const row of inbound[id] || []) {
+            if (row && row.type === "audio") { found++; level = Math.max(level, Number(row.audioLevel) || 0); }
+          }
+          samples.push(level);
+          if (++ticks % 3) return;
+          reports++;
+          const who = String(c.streamUserId || "");
+          let base = null, out = null, muted = null, deaf = null, stored = null;
+          try { base = store.getLocalVolume(who, "stream"); } catch {}
+          try { out = store.getOutputVolume(); } catch {}
+          try { muted = store.isLocalMute(who, "stream"); } catch {}
+          try { deaf = store.isDeaf(); } catch {}
+          try { stored = c.localVolumes[who]; } catch {}
+          log("STREAM_LEVEL n=" + reports + " own=" + (who === String(c.userId)) + " factor=" + factor() + " base=" + base +
+            " sent=" + stored + " output=" + out + " muted=" + muted + " deaf=" + deaf + " hasAudio=" + Boolean((c.remoteAudioSSRCs || {})[who]) +
+            " people=" + userIds(c).length + " rows=" + found + " level=" + samples.map(x => x.toFixed(3)).join("/"));
+          samples = [];
+        } catch (error) { if (!reports) { reports++; log("STREAM_LEVEL_ERROR " + error); } }
       };
 
       const attach = c => {
@@ -286,6 +312,7 @@ function buildRendererCode(payload) {
         let refused = 0;
         for (const c of streams) {
           if (!attach(c)) { refused++; continue; }
+          measure(c);
           if (f <= 1 && !boosted.has(c)) continue;
           for (const id of userIds(c)) {
             let base = null;
