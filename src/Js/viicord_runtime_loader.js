@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.10.0";
+const LOADER_VERSION = "1.10.1";
 
 function log(message) {
   try {
@@ -512,9 +512,20 @@ function buildRendererCode(payload) {
             if (ui) { ui.root.remove(); uis.delete(doc); ui = null; }
             for (const el of doc.querySelectorAll("[role=button][aria-label], button[aria-label]")) {
               if (!el.querySelector("svg") || !isStreamVolume(el)) continue;
-              const anchor = el.parentElement;
-              if (!anchor || !anchor.parentElement) continue;
-              ui = buildUi(anchor, doc);
+              const speaker = el.parentElement;
+              if (!speaker || !speaker.parentElement) continue;
+
+              // On remonte jusqu'à la rangée qui contient aussi les autres boutons (fenêtre détachée, plein écran).
+              let anchor = speaker, row = false;
+              for (let i = 0; i < 6 && anchor.parentElement && anchor.parentElement !== doc.body; i++) {
+                const me = anchor;
+                row = [...me.parentElement.children].some(x => x !== me && x.querySelector("[aria-label] svg"));
+                if (row) break;
+                anchor = me.parentElement;
+              }
+              if (!row) { anchor = speaker; speaker.parentElement.style.display = "flex"; }
+
+              ui = buildUi(speaker, doc);
               ui.anchor = anchor;
               anchor.parentElement.insertBefore(ui.root, anchor);
               uis.set(doc, ui);

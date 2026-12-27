@@ -1,1 +1,1 @@
-Après une mise à jour, ViiCord propose de relancer Discord lui-même : sans ça, les nouveautés n'apparaissaient pas. Le bouton Boost est aussi disponible dans la fenêtre détachée du stream.
+Le bouton Boost est maintenant bien aligné à gauche du haut-parleur dans la barre du stream.
