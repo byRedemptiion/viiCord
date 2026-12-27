@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.6.1";
+const LOADER_VERSION = "1.7.0";
 
 function log(message) {
   try {
@@ -44,7 +44,7 @@ function readPayload() {
 
     // V1.5.0 : boost du volume des streams (expérimental, 100 = désactivé).
     const boostRaw = Number(cfg.streamBoost);
-    payload.streamBoost = Number.isFinite(boostRaw) ? Math.max(100, Math.min(300, Math.round(boostRaw))) : 100;
+    payload.streamBoost = Number.isFinite(boostRaw) ? Math.max(100, Math.min(1000, Math.round(boostRaw))) : 100;
 
     for (const target of Array.isArray(cfg.targets) ? cfg.targets : []) {
       const id = String(target?.id || "");
@@ -157,12 +157,14 @@ function buildRendererCode(payload) {
   (() => {
     try {
       const raw = Number(${JSON.stringify(payload.streamBoost)});
-      globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(300, raw)) : 100;
+      globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(1000, raw)) : 100;
       if (globalThis.__VIICORD_STREAM_BOOST <= 100 || globalThis.__VIICORD_BOOST_RUNNING) return;
       globalThis.__VIICORD_BOOST_RUNNING = true;
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
       const factor = () => Number(globalThis.__VIICORD_STREAM_BOOST || 100) / 100;
+      // 1000 = plafond du moteur audio de Discord.
+      const boostedVolume = v => factor() > 1 ? Math.max(v, Math.min(1000, v * factor())) : v;
       const isFn = (o, k) => { try { return typeof o[k] === "function"; } catch { return false; } };
       const isId = v => /^[0-9]{15,}$/.test(String(v));
 
@@ -292,7 +294,7 @@ function buildRendererCode(payload) {
         const wrapped = function (userId, volume, ...rest) {
           let next = volume;
           try {
-            if (typeof volume === "number") { memory[String(userId)] = volume; next = volume * factor(); }
+            if (typeof volume === "number") { memory[String(userId)] = volume; next = boostedVolume(volume); }
           } catch {}
           return native.call(this, userId, next, ...rest);
         };
@@ -319,7 +321,7 @@ function buildRendererCode(payload) {
             try { base = store.getLocalVolume(id, "stream"); } catch {}
             if (typeof base !== "number") base = bases.get(c)[id];
             if (typeof base !== "number") continue;
-            try { natives.get(c).call(c, id, base * f); applied.push(Math.round(base) + ">" + Math.round(base * f)); } catch (error) { log("STREAM_BOOST_ERROR " + error); }
+            try { natives.get(c).call(c, id, boostedVolume(base)); applied.push(Math.round(base) + ">" + Math.round(boostedVolume(base))); } catch (error) { log("STREAM_BOOST_ERROR " + error); }
           }
           if (f > 1) boosted.add(c); else boosted.delete(c);
         }

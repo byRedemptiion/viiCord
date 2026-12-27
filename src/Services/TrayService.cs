@@ -54,7 +54,7 @@ public sealed class TrayService : IDisposable
     private const uint TPM_RETURNCMD = 0x100, TPM_RIGHTBUTTON = 2;
 
     private const int CmdOpen = 1, CmdRepair = 2, CmdAutoRepair = 3, CmdStartup = 4, CmdKeepTray = 5, CmdQuit = 6, CmdBoostPanel = 7, CmdBoostBase = 1000;
-    private static readonly int[] BoostLevels = { 100, 125, 150, 200, 250, 300 };
+    private static readonly int[] BoostLevels = { 100, 150, 200, 300, 500, 750, 1000 };
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA

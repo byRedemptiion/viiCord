@@ -502,7 +502,7 @@ public sealed class MainViewModel : ObservableObject
 
     private static int ReadStreamBoost()
     {
-        try { return Math.Clamp(ConfigService.Read().StreamBoost, 100, 300); }
+        try { return Math.Clamp(ConfigService.Read().StreamBoost, 100, 1000); }
         catch { return 100; }
     }
 
@@ -512,7 +512,7 @@ public sealed class MainViewModel : ObservableObject
         get => _streamBoost;
         set
         {
-            int v = Math.Clamp(value, 100, 300);
+            int v = Math.Clamp(value, 100, 1000);
             if (_streamBoost == v) return;
             _streamBoost = v;
             OnPropertyChanged();
