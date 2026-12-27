@@ -492,7 +492,7 @@ public sealed class MainViewModel : ObservableObject
 
     private bool _isAudioPanelOpen;
     public bool IsAudioPanelOpen { get => _isAudioPanelOpen; set => Set(ref _isAudioPanelOpen, value); }
-    public ICommand OpenAudioPanelCommand => _openAudioPanel ??= new RelayCommand(() => IsAudioPanelOpen = true);
+    public ICommand OpenAudioPanelCommand => _openAudioPanel ??= new RelayCommand(OpenAudioPanel);
     public ICommand CloseAudioPanelCommand => _closeAudioPanel ??= new RelayCommand(() => IsAudioPanelOpen = false);
     private ICommand? _openAudioPanel, _closeAudioPanel;
 
@@ -539,6 +539,29 @@ public sealed class MainViewModel : ObservableObject
             _boostSaveTimer.Stop();
             _boostSaveTimer.Start();      // on enregistre une fois le curseur lâché
         }
+    }
+
+    public void SetStreamBoost(int level)
+    {
+        SyncStreamBoost();
+        StreamBoost = level;
+    }
+
+    public void OpenAudioPanel()
+    {
+        SyncStreamBoost();
+        IsAudioPanelOpen = true;
+    }
+
+    /// <summary>Le boost peut aussi être changé depuis le bouton placé dans Discord : on relit la valeur enregistrée.</summary>
+    private void SyncStreamBoost()
+    {
+        if (_boostSaveTimer.IsEnabled) return;      // un réglage fait ici est en cours d'enregistrement
+        int saved = ReadStreamBoost();
+        if (saved == _streamBoost) return;
+        _streamBoost = saved;
+        OnPropertyChanged(nameof(StreamBoost));
+        OnPropertyChanged(nameof(StreamBoostText));
     }
 
     public string StreamBoostText => _streamBoost <= 100 ? "Désactivé" : $"{_streamBoost} %";
@@ -1159,6 +1182,7 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     public async Task BackgroundTickAsync(Action<string, string> balloon)
     {
+        SyncStreamBoost();
         if (IsBusy) return;
         AppSettings settings = ConfigService.ReadSettings();
         if (!settings.AutoRepair || settings.Paused) return;

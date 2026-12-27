@@ -37,7 +37,8 @@ public partial class AboutWindow : Window
 
     private static readonly HistoryItem[] History =
     {
-        new(AppInfo.Version, "Protection des oreilles : le boost baisse tout seul quand un stream est déjà fort."),
+        new(AppInfo.Version, "Bouton Boost directement dans Discord, à côté du haut-parleur du stream."),
+        new("2.4.0", "Protection des oreilles : le boost baisse tout seul quand un stream est déjà fort."),
         new("2.3.0", "Boost du volume des streams jusqu'à 1000 %."),
         new("2.2.3", "Boost des streams : mesure du niveau sonore réel dans le diagnostic."),
         new("2.2.2", "Boost des streams refait : il agit directement sur le son du stream, sans toucher aux voix."),

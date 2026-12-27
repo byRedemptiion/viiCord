@@ -1,1 +1,1 @@
-Protection des oreilles pour le boost des streams : ViiCord mesure le son du stream, réduit le boost tout seul quand il est déjà fort, et le remonte en douceur. Relance Discord une fois après la mise à jour.
+Un bouton Boost apparaît directement dans Discord quand tu regardes un stream, à gauche du haut-parleur : un clic ouvre le curseur (jusqu'à 1000 %). La protection des oreilles réduit le boost toute seule si le stream est déjà fort. Relance Discord une fois après la mise à jour.

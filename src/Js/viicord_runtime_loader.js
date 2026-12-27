@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.8.0";
+const LOADER_VERSION = "1.9.0";
 
 function log(message) {
   try {
@@ -150,15 +150,30 @@ function readPayload() {
   return payload;
 }
 
+// Le curseur placé dans Discord enregistre son réglage au même endroit que ViiCord (seul ce nombre est modifié).
+function saveStreamBoost(value) {
+  try {
+    const boost = Math.max(100, Math.min(1000, Math.round(value)));
+    const cfg = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+    if (cfg.streamBoost === boost) return;
+    cfg.streamBoost = boost;
+    const temp = CONFIG + ".boost.tmp";
+    fs.writeFileSync(temp, JSON.stringify(cfg, null, 2), "utf8");
+    fs.renameSync(temp, CONFIG);
+  } catch (error) {
+    log(`stream boost save failed: ${error?.message || error}`);
+  }
+}
+
 function buildRendererCode(payload) {
-  return `// V1.6.0 — Boost du volume des streams (expérimental). Isolé du reste : à 100 il ne démarre jamais.
+  return `// V1.6.0 — Boost du volume des streams (expérimental). Isolé du reste : à 100 il ne modifie aucun volume.
   // On agit sur la connexion audio du stream (pas sur le réglage enregistré par Discord), et on ne lit
   // que des modules déjà chargés : aucun module Discord n'est exécuté par ViiCord.
   (() => {
     try {
       const raw = Number(${JSON.stringify(payload.streamBoost)});
       globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(1000, raw)) : 100;
-      if (globalThis.__VIICORD_STREAM_BOOST <= 100 || globalThis.__VIICORD_BOOST_RUNNING) return;
+      if (globalThis.__VIICORD_BOOST_RUNNING) return;
       globalThis.__VIICORD_BOOST_RUNNING = true;
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
@@ -374,11 +389,128 @@ function buildRendererCode(payload) {
         } finally { st.busy = false; }
       };
 
+      // ---- Bouton « Boost » dans la barre du stream, à gauche du haut-parleur de Discord ----
+      // Le haut-parleur est reconnu par ses propriétés (stream + utilisateur), pas par ses classes CSS qui changent souvent.
+      let ui = null;
+      const isStreamVolume = el => {
+        try {
+          const key = Object.keys(el).find(k => k.startsWith("__reactFiber$"));
+          let node = key ? el[key] : null;
+          for (let i = 0; node && i < 24; i++, node = node.return) {
+            const props = node.memoizedProps;
+            if (props && typeof props === "object" && "sliderClassName" in props && "userId" in props) return props.context === "stream";
+          }
+        } catch {}
+        return false;
+      };
+
+      const make = (tag, style, text) => {
+        const el = document.createElement(tag);
+        Object.assign(el.style, style || {});
+        if (text) el.textContent = text;
+        return el;
+      };
+
+      const commit = value => {
+        globalThis.__VIICORD_STREAM_BOOST = Math.max(100, Math.min(1000, Math.round(Number(value) || 100)));
+        log("STREAM_BOOST_SET value=" + globalThis.__VIICORD_STREAM_BOOST);      // enregistré par le module principal
+      };
+
+      const buildUi = reference => {
+        const GOLD = "#e6bd55";
+        const root = make("div", { position: "relative", display: "flex", alignItems: "center" });
+        root.className = reference.className;
+        root.setAttribute("data-viicord", "boost");
+
+        const button = make("button", { display: "flex", alignItems: "center", gap: "5px", height: "24px", padding: "0 2px", margin: "0",
+          border: "0", background: "transparent", cursor: "pointer", color: "#b5bac1", font: "600 12px sans-serif", lineHeight: "24px" });
+        button.type = "button";
+        button.setAttribute("aria-label", "Boost du volume du stream (ViiCord)");
+        button.title = "Boost du volume du stream (ViiCord)";
+
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "22"); svg.setAttribute("height", "22");
+        [[3, 10, 4], [7.5, 7, 10], [12, 3, 18], [16.5, 7, 10], [21, 10, 4]].forEach(b => {
+          const r = document.createElementNS(NS, "rect");
+          r.setAttribute("x", String(b[0] - 1.25)); r.setAttribute("y", String(b[1])); r.setAttribute("width", "2.5");
+          r.setAttribute("height", String(b[2])); r.setAttribute("rx", "1.25"); r.setAttribute("fill", "currentColor");
+          svg.appendChild(r);
+        });
+        const badge = make("span", { whiteSpace: "nowrap" });
+        button.append(svg, badge);
+
+        const panel = make("div", { position: "absolute", right: "0", bottom: "34px", width: "236px", boxSizing: "border-box", padding: "12px 14px",
+          borderRadius: "10px", background: "#111214", border: "1px solid rgba(230,189,85,.45)", boxShadow: "0 8px 24px rgba(0,0,0,.55)",
+          color: "#dbdee1", font: "500 12px sans-serif", lineHeight: "16px", display: "none", zIndex: "1000", cursor: "default", textAlign: "left" });
+        const head = make("div", { display: "flex", justifyContent: "space-between", marginBottom: "8px", fontWeight: "700" });
+        const value = make("span", { color: GOLD });
+        head.append(make("span", {}, "Boost du stream"), value);
+        const slider = make("input", { width: "100%", margin: "0", accentColor: GOLD, cursor: "pointer", display: "block" });
+        slider.type = "range"; slider.min = "100"; slider.max = "1000"; slider.step = "25";
+        slider.setAttribute("aria-label", "Boost du volume du stream");
+        const note = make("div", { marginTop: "8px", color: "#949ba4", fontSize: "11px", minHeight: "16px" });
+        const off = make("button", { marginTop: "8px", width: "100%", height: "28px", border: "0", borderRadius: "6px", background: "#2b2d31",
+          color: "#dbdee1", font: "600 12px sans-serif", cursor: "pointer", textAlign: "center" }, "Désactiver");
+        off.type = "button";
+        panel.append(head, slider, note, off);
+        root.append(button, panel);
+
+        const refresh = () => {
+          const v = Math.round(factor() * 100), on = v > 100;
+          badge.textContent = on ? "x" + (v / 100).toString().replace(".", ",") : "";
+          badge.style.display = on ? "" : "none";
+          button.style.color = on ? GOLD : "#b5bac1";
+          value.textContent = on ? v + " %" : "Désactivé";
+          if (document.activeElement !== slider || panel.style.display === "none") slider.value = String(v);
+          note.textContent = !on ? "Les voix ne sont pas modifiées." :
+            root.viicordLimited ? "Stream déjà fort : boost réduit pour protéger tes oreilles." : "Le son monte en douceur.";
+        };
+        const toggle = open => { panel.style.display = open ? "block" : "none"; refresh(); };
+
+        // Discord ne doit pas réagir aux clics faits dans notre bouton (sélection du stream, plein écran…).
+        for (const type of ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup", "keydown", "keyup", "wheel", "contextmenu"])
+          root.addEventListener(type, event => event.stopPropagation(), { passive: true });
+        button.addEventListener("click", () => toggle(panel.style.display === "none"));
+        slider.addEventListener("input", () => { globalThis.__VIICORD_STREAM_BOOST = Number(slider.value); refresh(); });
+        slider.addEventListener("change", () => { commit(slider.value); refresh(); });
+        slider.addEventListener("keydown", event => { if (event.key === "Escape") toggle(false); });
+        off.addEventListener("click", () => { commit(100); slider.value = "100"; refresh(); });
+        const outside = event => {
+          if (!root.isConnected) { document.removeEventListener("pointerdown", outside, true); return; }
+          if (!root.contains(event.target)) toggle(false);
+        };
+        document.addEventListener("pointerdown", outside, true);
+        refresh();
+        return { root, refresh };
+      };
+
+      let uiLogged = false;
+      const syncUi = streams => {
+        if (typeof document === "undefined") return;
+        if (!streams.length) { if (ui) { ui.root.remove(); ui = null; } return; }
+        if (!ui || !ui.root.isConnected || !ui.root.nextElementSibling || !ui.anchor.isConnected) {
+          if (ui) { ui.root.remove(); ui = null; }
+          for (const el of document.querySelectorAll("[role=button][aria-label], button[aria-label]")) {
+            if (!el.querySelector("svg") || !isStreamVolume(el)) continue;
+            const anchor = el.parentElement;
+            if (!anchor || !anchor.parentElement) continue;
+            ui = buildUi(anchor);
+            ui.anchor = anchor;
+            anchor.parentElement.insertBefore(ui.root, anchor);
+            if (!uiLogged) { uiLogged = true; log("STREAM_BUTTON_READY"); }
+            break;
+          }
+        }
+        if (ui) { ui.root.viicordLimited = streams.some(c => stateOf(c).limited); ui.refresh(); }
+      };
+
       const tick = () => {
         const all = connections(store.getMediaEngine());
         const streams = all.filter(isStream);
         let refused = 0;
         for (const c of streams) { if (attach(c)) step(c); else refused++; }
+        try { syncUi(streams); } catch (error) { if (!uiLogged) { uiLogged = true; log("STREAM_BUTTON_ERROR " + error); } }
         const state = "connections=" + all.length + " streams=" + streams.length + " refused=" + refused + " factor=" + factor();
         if (state !== lastState) { lastState = state; log("STREAM_BOOST_STATE " + state); }
       };
@@ -394,7 +526,7 @@ function buildRendererCode(payload) {
             if (store) log("STREAM_BOOST_READY tries=" + tries);
             else {
               if (tries === 8 && globalThis.webpackChunkdiscord_app) describe(requires);
-              if (tries >= 40) { clearInterval(timer); globalThis.__VIICORD_BOOST_RUNNING = false; log("STREAM_BOOST_NOT_FOUND tries=" + tries); }
+              if (tries >= 40 || (tries >= 10 && !globalThis.webpackChunkdiscord_app)) { clearInterval(timer); globalThis.__VIICORD_BOOST_RUNNING = false; log("STREAM_BOOST_NOT_FOUND tries=" + tries); }
               return;
             }
           }
@@ -2463,6 +2595,9 @@ function attachContents(wc) {
             );
 
           if (message) {
+            const chosen = /^\[ViiCordSafe\] STREAM_BOOST_SET value=(\d{3,4})$/.exec(message.trim());
+            if (chosen) saveStreamBoost(Number(chosen[1]));
+
             log(
               `renderer id=${String(wc.id || "?")} ` +
               `type=${getContentsType(wc)} ${message}`

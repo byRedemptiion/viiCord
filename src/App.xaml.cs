@@ -75,11 +75,11 @@ public partial class App : Application
                 ShowMainWindow();
                 _ = window.Vm.RepairFromTrayAsync();
             }));
-            _tray.BoostRequested += level => Dispatcher.BeginInvoke(new Action(() => window.Vm.StreamBoost = level));
+            _tray.BoostRequested += level => Dispatcher.BeginInvoke(new Action(() => window.Vm.SetStreamBoost(level)));
             _tray.BoostPanelRequested += () => Dispatcher.BeginInvoke(new Action(() =>
             {
                 ShowMainWindow();
-                window.Vm.IsAudioPanelOpen = true;
+                window.Vm.OpenAudioPanel();
             }));
             _tray.QuitRequested += () => Dispatcher.BeginInvoke(new Action(QuitApp));
         }
