@@ -872,7 +872,7 @@
             <Slider Minimum="100" Maximum="300" TickFrequency="5" IsSnapToTickEnabled="True"
                     SmallChange="5" LargeChange="25" Margin="0,8,0,0"
                     Value="{Binding StreamBoost, Mode=TwoWay}"/>
-            <TextBlock Text="Après un changement, bouge un peu le curseur de volume du stream dans Discord. Au-delà de 200 %, le son peut saturer."
+            <TextBlock Text="Le stream en cours s'ajuste en quelques secondes. Les voix ne sont pas modifiées. Au-delà de 200 %, le son peut saturer."
                        FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" Margin="0,6,0,0"/>
 
             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,16,0,14"/>

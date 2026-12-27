@@ -1,1 +1,1 @@
-Le réglage du volume des streams quitte les catégories de sons : il est maintenant dans OUTILS, « Volume streams ». Il se règle aussi par un clic droit sur l'icône ViiCord près de l'horloge.
+Boost du volume des streams refait (toujours expérimental) : il agit directement sur le son du stream et s'ajuste en quelques secondes, sans toucher aux voix. Relance Discord une fois après la mise à jour.

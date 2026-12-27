@@ -530,8 +530,8 @@ public sealed class MainViewModel : ObservableObject
                         cfg.StreamBoost = _streamBoost;
                         ConfigService.Save(cfg);
                         ShowToast(_streamBoost <= 100
-                            ? "Boost des streams désactivé. Relance Discord."
-                            : $"Boost des streams réglé à {_streamBoost} %. Relance Discord une fois.");
+                            ? "Boost des streams désactivé."
+                            : $"Boost des streams réglé à {_streamBoost} %.");
                     }
                     catch (Exception ex) { OnError(ex); }
                 };

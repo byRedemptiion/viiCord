@@ -6,7 +6,7 @@ const ROOT = __dirname;
 const CONFIG = path.join(ROOT, "runtime-config.json");
 const LOG = path.join(ROOT, "runtime-loader.log");
 const MAX_BYTES = 5 * 1024 * 1024;
-const LOADER_VERSION = "1.5.1";
+const LOADER_VERSION = "1.6.0";
 
 function log(message) {
   try {
@@ -151,77 +151,176 @@ function readPayload() {
 }
 
 function buildRendererCode(payload) {
-  return `// V1.5.0 — Boost du volume des streams (expérimental). Totalement isolé du reste : à 100 il ne fait rien.
+  return `// V1.6.0 — Boost du volume des streams (expérimental). Isolé du reste : à 100 il ne démarre jamais.
+  // On agit sur la connexion audio du stream (pas sur le réglage enregistré par Discord), et on ne lit
+  // que des modules déjà chargés : aucun module Discord n'est exécuté par ViiCord.
   (() => {
     try {
-      const incomingBoost = ${JSON.stringify(payload.streamBoost)};
-      const boost = Number.isFinite(Number(incomingBoost)) ? Math.max(100, Math.min(300, Number(incomingBoost))) : 100;
-      globalThis.__VIICORD_STREAM_BOOST = boost;
-      if (boost <= 100 || globalThis.__VIICORD_STREAM_BOOST_DONE) return;
+      const raw = Number(${JSON.stringify(payload.streamBoost)});
+      globalThis.__VIICORD_STREAM_BOOST = Number.isFinite(raw) ? Math.max(100, Math.min(300, raw)) : 100;
+      if (globalThis.__VIICORD_STREAM_BOOST <= 100 || globalThis.__VIICORD_BOOST_RUNNING) return;
+      globalThis.__VIICORD_BOOST_RUNNING = true;
 
       const log = message => { try { console.log("[ViiCordSafe] " + message); } catch {} };
-      const getRequire = () => {
-        if (globalThis.__VIICORD_WEBPACK_REQUIRE) return globalThis.__VIICORD_WEBPACK_REQUIRE;
-        const chunks = globalThis.webpackChunkdiscord_app;
-        if (!chunks || typeof chunks.push !== "function") return null;
-        let req = null;
-        chunks.push([["viicord_boost_" + Date.now()], {}, r => { req = r; }]);
-        try { if (Array.isArray(chunks)) chunks.pop(); } catch {}
-        if (req) globalThis.__VIICORD_WEBPACK_REQUIRE = req;
-        return req;
+      const factor = () => Number(globalThis.__VIICORD_STREAM_BOOST || 100) / 100;
+      const isFn = (o, k) => { try { return typeof o[k] === "function"; } catch { return false; } };
+      const isId = v => /^[0-9]{15,}$/.test(String(v));
+
+      const getRequires = () => {
+        const found = [];
+        try {
+          const chunks = globalThis.webpackChunkdiscord_app;
+          if (!chunks || typeof chunks.push !== "function") return found;
+          chunks.push([["viicord_boost_" + Date.now()], {}, r => { if (r && !found.includes(r)) found.push(r); }]);
+          try { if (Array.isArray(chunks)) chunks.pop(); } catch {}
+          const known = globalThis.__VIICORD_WEBPACK_REQUIRE;
+          if (known && !found.includes(known)) found.push(known);
+        } catch {}
+        return found;
       };
 
-      const tryWrap = () => {
-        const req = getRequire();
-        if (!req || !req.c) return false;
-
-        // On ne lit que les modules déjà chargés par Discord (aucun module n'est exécuté par ViiCord).
-        for (const mod of Object.values(req.c)) {
-          const ex = mod && mod.exports;
-          if (!ex || (typeof ex !== "object" && typeof ex !== "function")) continue;
-
-          const candidates = [ex];
-          try { for (const key of Object.keys(ex)) { const v = ex[key]; if (v && typeof v === "object") candidates.push(v); } } catch {}
-
-          for (const obj of candidates) {
-            let original = null;
-            try { original = obj.setLocalVolume; } catch { continue; }
-            if (typeof original !== "function") continue;
-            if (typeof obj.setOutputVolume !== "function" && typeof obj.setInputVolume !== "function") continue;
-
-            const wrapped = function (userId, volume, context, ...rest) {
-              let next = volume;
-              try {
-                const factor = Number(globalThis.__VIICORD_STREAM_BOOST || 100);
-                if (factor > 100 && typeof next === "number" && String(context || "").toLowerCase().includes("stream")) {
-                  next = Math.min(next * factor / 100, 400);
-                  log("STREAM_BOOST_APPLIED from=" + volume + " to=" + next);
-                }
-              } catch {}
-              return original.call(this, userId, next, context, ...rest);
-            };
-
-            try { obj.setLocalVolume = wrapped; } catch { continue; }
-            if (obj.setLocalVolume === wrapped) {
-              globalThis.__VIICORD_STREAM_BOOST_DONE = true;
-              log("STREAM_BOOST_WRAPPED factor=" + globalThis.__VIICORD_STREAM_BOOST);
-              return true;
+      const findStore = requires => {
+        for (const req of requires) {
+          let modules = [];
+          try { modules = Object.values(req.c || {}); } catch {}
+          for (const mod of modules) {
+            let ex = null;
+            try { ex = mod && mod.exports; } catch {}
+            if (!ex || (typeof ex !== "object" && typeof ex !== "function") || ex === globalThis) continue;
+            const list = [ex];
+            try { for (const k of Object.keys(ex)) { let v = null; try { v = ex[k]; } catch {} if (v && typeof v === "object") list.push(v); } } catch {}
+            for (const o of list) {
+              // Certains modules (traductions) répondent « oui » à tout : on les écarte.
+              if (isFn(o, "getMediaEngine") && isFn(o, "getLocalVolume") && !isFn(o, "viicordProbe")) return o;
             }
           }
         }
-        return false;
+        return null;
+      };
+
+      const describe = requires => {
+        // Aide au dépannage : noms et tailles seulement, aucun contenu.
+        let n = 0;
+        for (const req of requires) {
+          n++;
+          let cache = {}, table = {};
+          try { cache = req.c || {}; } catch {}
+          try { table = req.m || {}; } catch {}
+          log("BOOST_DIAG runtime=" + n + " cache=" + Object.keys(cache).length + " factories=" + Object.keys(table).length);
+          let shown = 0;
+          for (const id of Object.keys(table)) {
+            let src = "";
+            try { src = Function.prototype.toString.call(table[id]); } catch {}
+            const hits = ["AUDIO_SET_LOCAL_VOLUME", "getMediaEngine(", "setLocalVolume("].filter(s => src.includes(s));
+            if (!hits.length || shown >= 14) continue;
+            shown++;
+            let shape = "non-charge";
+            try {
+              if (cache[id]) {
+                const ex = cache[id].exports;
+                shape = Object.keys(ex || {}).slice(0, 8).map(k => {
+                  let v = null; try { v = ex[k]; } catch {}
+                  let names = [];
+                  try { if (v && typeof v === "object") names = Object.getOwnPropertyNames(Object.getPrototypeOf(v) || {}).concat(Object.keys(v)).filter(x => /olume|ngine/.test(x)).slice(0, 6); } catch {}
+                  return k + ":" + typeof v + "[" + names.join(",") + "]";
+                }).join(" ") || "vide";
+              }
+            } catch {}
+            log("BOOST_DIAG module=" + id + " has=" + hits.join("+") + " exports=" + shape.slice(0, 300));
+          }
+        }
+        if (!n) log("BOOST_DIAG no-webpack");
+      };
+
+      let store = null;
+      let lastState = "";
+      const natives = new WeakMap();     // connexion -> fonction d'origine
+      const bases = new WeakMap();       // connexion -> { utilisateur: volume choisi dans Discord }
+      const boosted = new WeakSet();
+
+      const connections = engine => {
+        const out = [];
+        const add = c => { if (c && !out.includes(c)) out.push(c); };
+        try { if (isFn(engine, "eachConnection")) engine.eachConnection(add); } catch {}
+        try { if (!out.length && engine.connections) for (const c of engine.connections.values()) add(c); } catch {}
+        return out;
+      };
+      const isStream = c => { try { return String(c.context || "").toLowerCase() === "stream"; } catch { return false; } };
+
+      const userIds = c => {
+        const ids = new Set();
+        for (const k of ["localVolumes", "remoteAudioSSRCs", "remoteVideoSSRCs", "ssrcs"]) {
+          try { for (const id of Object.keys(c[k] || {})) if (isId(id)) ids.add(id); } catch {}
+        }
+        try { if (isId(c.streamUserId)) ids.add(String(c.streamUserId)); } catch {}
+        try { for (const id of Object.keys(bases.get(c) || {})) ids.add(id); } catch {}
+        try { if (c.userId) ids.delete(String(c.userId)); } catch {}
+        return [...ids];
+      };
+
+      const attach = c => {
+        if (natives.has(c)) return true;
+        if (!isFn(c, "setLocalVolume")) return false;
+        const native = c.setLocalVolume;
+        const memory = {};
+        const wrapped = function (userId, volume, ...rest) {
+          let next = volume;
+          try {
+            if (typeof volume === "number") { memory[String(userId)] = volume; next = volume * factor(); }
+          } catch {}
+          return native.call(this, userId, next, ...rest);
+        };
+        try { c.setLocalVolume = wrapped; } catch {}
+        if (c.setLocalVolume !== wrapped) return false;
+        natives.set(c, native);
+        bases.set(c, memory);
+        return true;
+      };
+
+      const tick = () => {
+        const engine = store.getMediaEngine();
+        const all = connections(engine);
+        const streams = all.filter(isStream);
+        const f = factor();
+        let applied = [];
+        let refused = 0;
+        for (const c of streams) {
+          if (!attach(c)) { refused++; continue; }
+          if (f <= 1 && !boosted.has(c)) continue;
+          for (const id of userIds(c)) {
+            let base = null;
+            try { base = store.getLocalVolume(id, "stream"); } catch {}
+            if (typeof base !== "number") base = bases.get(c)[id];
+            if (typeof base !== "number") continue;
+            try { natives.get(c).call(c, id, base * f); applied.push(Math.round(base) + ">" + Math.round(base * f)); } catch (error) { log("STREAM_BOOST_ERROR " + error); }
+          }
+          if (f > 1) boosted.add(c); else boosted.delete(c);
+        }
+        const state = "connections=" + all.length + " contexts=" + all.map(c => { try { return String(c.context); } catch { return "?"; } }).join(",") +
+          " streams=" + streams.length + " refused=" + refused + " factor=" + f + " applied=" + applied.join(",");
+        if (state !== lastState) { lastState = state; log("STREAM_BOOST_STATE " + state); }
       };
 
       let tries = 0;
       const timer = setInterval(() => {
-        tries++;
-        let ok = false;
-        try { ok = tryWrap(); } catch {}
-        if (ok || tries >= 15) {
-          clearInterval(timer);
-          if (!ok) log("STREAM_BOOST_NOT_FOUND tries=" + tries);
+        try {
+          if (!store) {
+            tries++;
+            const requires = getRequires();
+            store = findStore(requires);
+            if (store) log("STREAM_BOOST_READY tries=" + tries);
+            else {
+              if (tries === 8 && globalThis.webpackChunkdiscord_app) describe(requires);
+              if (tries >= 40) { clearInterval(timer); globalThis.__VIICORD_BOOST_RUNNING = false; log("STREAM_BOOST_NOT_FOUND tries=" + tries); }
+              return;
+            }
+          }
+          tick();
+        } catch (error) {
+          const text = "STREAM_BOOST_ERROR " + error;
+          if (text !== lastState) { lastState = text; log(text); }
         }
-      }, 4000);
+      }, 3000);
     } catch {}
   })();
 

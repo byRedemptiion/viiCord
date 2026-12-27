@@ -15,7 +15,7 @@ namespace ViiCord.Services;
 public static class AppInfo
 {
     public const string Name = "ViiCord";
-    public const string Version = "2.2.1";
+    public const string Version = "2.2.2";
     public const string Edition = "C# / .NET 8";
     public const string Creator = "byRedemptiion";
 }
